@@ -4,6 +4,10 @@
 
 ### Added
 
+- **Deployment runbook (`deploy/`)**: a build-from-source
+  `docker-compose.yml`, a pre-filled `.env.example`, a staged rollout
+  guide, and Authentik/Stalwart setup checklists for running the webmail
+  + Nextcloud app on a single Docker host.
 - **Nextcloud app**: a wrapper app under `nextcloud-app/jmapwebmail`
   adds a "Webmail" entry to the Nextcloud navigation and embeds the
   webmail in a full-bleed frame inside the Nextcloud chrome — a

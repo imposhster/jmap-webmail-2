@@ -274,6 +274,10 @@ the webmail as usual, then point the app at it.
 
 3. Set the webmail URL in **Settings → Administration → JMAP Webmail**.
 
+For a full, copy-paste rollout (Docker on a single host running Authentik +
+Nextcloud + Stalwart), see [`deploy/README.md`](deploy/README.md) plus the
+[Authentik](deploy/AUTHENTIK.md) and [Stalwart](deploy/STALWART.md) checklists.
+
 In-frame SSO works without a second login. When embedded, the webmail first
 tries a **silent `prompt=none`** authorization in a hidden iframe: if you're
 already signed into the IdP (the same Authentik that fronts Nextcloud), you're
