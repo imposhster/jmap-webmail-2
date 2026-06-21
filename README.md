@@ -274,11 +274,16 @@ the webmail as usual, then point the app at it.
 
 3. Set the webmail URL in **Settings → Administration → JMAP Webmail**.
 
-In-frame SSO works: when embedded, the OAuth/MFA flow runs in a popup (IdP
-login pages refuse to be framed) and the embedded webmail picks up the session
-from the shared refresh-token cookie — so you stay inside Nextcloud. For the
-smoothest experience, point both Nextcloud (via the official `user_oidc` app)
-and the webmail at the same Authentik IdP. See
+In-frame SSO works without a second login. When embedded, the webmail first
+tries a **silent `prompt=none`** authorization in a hidden iframe: if you're
+already signed into the IdP (the same Authentik that fronts Nextcloud), you're
+logged into the webmail with **zero clicks**. If a silent login isn't possible,
+it falls back to a **one-click popup** (IdP login pages refuse to be framed),
+then stays seamless via the shared refresh-token cookie. The silent path relies
+on the IdP, Nextcloud, and webmail sharing a registrable domain (e.g.
+`auth.example.com`, `cloud.example.com`, `mail.example.com`) so the IdP session
+cookie is sent in the silent request. Point both Nextcloud (via the official
+`user_oidc` app) and the webmail at the same Authentik. See
 [`nextcloud-app/jmapwebmail/README.md`](nextcloud-app/jmapwebmail/README.md)
 for details.
 

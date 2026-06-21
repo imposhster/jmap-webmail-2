@@ -21,10 +21,21 @@ This app does **not** reimplement the webmail. It is a wrapper:
 4. The webmail, in turn, must allow being framed by your Nextcloud origin via
    the `FRAME_ANCESTORS` environment variable.
 
-SSO login works inside the frame: when the webmail detects it is embedded, it
-runs the OAuth flow in a **popup** (IdP login pages refuse to be framed),
-completes MFA there, then the embedded webmail picks up the session from the
-shared refresh-token cookie. No top-level redirect away from Nextcloud.
+SSO login works inside the frame, without a second login:
+
+- **Zero-click (silent):** when embedded, the webmail first attempts a silent
+  `prompt=none` authorization in a hidden iframe. If you already have a session
+  at the IdP (the same Authentik that signs you into Nextcloud), the webmail
+  logs in automatically with no clicks.
+- **One-click (popup) fallback:** if a silent login isn't possible, the webmail
+  opens the IdP in a **popup** (IdP login pages refuse to be framed), where MFA
+  is completed. The embedded webmail then picks up the session from the shared
+  refresh-token cookie. No top-level redirect away from Nextcloud.
+
+The silent path requires the IdP, Nextcloud, and webmail to share a registrable
+domain (e.g. `auth.example.com` / `cloud.example.com` / `mail.example.com`) so
+the IdP session cookie is sent in the silent request. If they're on unrelated
+domains, the silent step is skipped and the one-click popup is used instead.
 
 ## Install
 

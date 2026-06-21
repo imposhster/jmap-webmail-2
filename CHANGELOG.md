@@ -18,6 +18,13 @@
   iframe, the OAuth/MFA flow runs in a popup (IdP login pages refuse to
   be framed) and the embedded app finalizes the session from the shared
   refresh-token cookie, so the user stays inside the host page.
+- **Zero-click silent SSO**: when embedded, the app first attempts a
+  silent `prompt=none` authorization in a hidden iframe. If the user
+  already has a session at the IdP (e.g. the same Authentik that fronts
+  Nextcloud), they are logged in with no clicks at all; otherwise it
+  falls back to the one-click popup. Works seamlessly when the IdP,
+  host, and webmail share a registrable domain (so the IdP session
+  cookie is sent in the silent request).
 - **Configurable OAuth scopes (`OAUTH_SCOPES`)**: the authorization
   request scopes are no longer hard-coded. The default is now
   `openid email profile offline_access` so the IdP returns a refresh

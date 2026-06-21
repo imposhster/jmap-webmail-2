@@ -21,46 +21,54 @@ function OAuthCallbackInner() {
     const state = searchParams.get("state");
     const errorParam = searchParams.get("error");
 
-    // Popup mode is used when the login page is embedded in an iframe (the
-    // Nextcloud wrapper app). The PKCE values live in localStorage so this
-    // popup, a separate browsing context, can read them. On completion we
-    // notify the opener via postMessage and close instead of navigating.
-    const popupMode = localStorage.getItem("oauth_popup") === "1" && !!window.opener;
-    const store = popupMode ? localStorage : sessionStorage;
+    // When the login page is embedded in an iframe (the Nextcloud wrapper app),
+    // the flow runs in a separate browsing context: a popup (interactive) or a
+    // hidden iframe (silent, prompt=none). Both stash PKCE values in
+    // localStorage so this context can read them, and on completion we hand off
+    // to the originating window via postMessage instead of navigating.
+    const flow = localStorage.getItem("oauth_flow"); // "popup" | "silent" | null
+    // Only treat this as a handoff if the matching context is actually present,
+    // so a stale flow marker can't hijack a normal top-level callback.
+    const handoffMode =
+      (flow === "popup" && !!window.opener) ||
+      (flow === "silent" && window.parent !== window.self);
+    const store = handoffMode ? localStorage : sessionStorage;
 
     const clearStored = () => {
       store.removeItem("oauth_state");
       store.removeItem("oauth_code_verifier");
       store.removeItem("oauth_server_url");
-      localStorage.removeItem("oauth_popup");
+      localStorage.removeItem("oauth_flow");
     };
 
-    const finishPopup = (success: boolean, serverUrl?: string) => {
+    const finishHandoff = (success: boolean, serverUrl?: string) => {
+      // Popups notify their opener; the silent hidden iframe notifies its parent.
+      const target = flow === "silent" ? window.parent : window.opener;
       try {
-        window.opener?.postMessage(
-          { type: "jmapwebmail-oauth", success, serverUrl },
+        target?.postMessage(
+          { type: "jmapwebmail-oauth", success, serverUrl, flow },
           window.location.origin
         );
-      } catch { /* opener gone */ }
+      } catch { /* target gone */ }
       clearStored();
-      window.close();
+      if (flow === "popup") window.close();
     };
 
     if (errorParam) {
-      if (popupMode) return finishPopup(false);
+      if (handoffMode) return finishHandoff(false);
       setError(errorParam === "access_denied" ? "access_denied" : "token_exchange_failed");
       return;
     }
 
     if (!code) {
-      if (popupMode) return finishPopup(false);
+      if (handoffMode) return finishHandoff(false);
       setError("missing_params");
       return;
     }
 
     const savedState = store.getItem("oauth_state");
     if (!state || state !== savedState) {
-      if (popupMode) return finishPopup(false);
+      if (handoffMode) return finishHandoff(false);
       setError("invalid_state");
       return;
     }
@@ -69,23 +77,23 @@ function OAuthCallbackInner() {
     const serverUrl = store.getItem("oauth_server_url");
 
     if (!codeVerifier || !serverUrl) {
-      if (popupMode) return finishPopup(false);
+      if (handoffMode) return finishHandoff(false);
       setError("missing_params");
       return;
     }
 
     const redirectUri = `${window.location.origin}/${params.locale}/auth/callback`;
 
-    if (popupMode) {
+    if (handoffMode) {
       // Exchange the code so the server sets the httpOnly refresh cookie, then
-      // hand off to the opener (the iframe) which finalizes from that cookie.
+      // hand off to the originating window which finalizes from that cookie.
       fetch("/api/auth/token", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ code, code_verifier: codeVerifier, redirect_uri: redirectUri }),
       })
-        .then((res) => finishPopup(res.ok, serverUrl))
-        .catch(() => finishPopup(false));
+        .then((res) => finishHandoff(res.ok, serverUrl))
+        .catch(() => finishHandoff(false));
       return;
     }
 
