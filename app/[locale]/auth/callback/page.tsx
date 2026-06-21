@@ -21,38 +21,78 @@ function OAuthCallbackInner() {
     const state = searchParams.get("state");
     const errorParam = searchParams.get("error");
 
+    // Popup mode is used when the login page is embedded in an iframe (the
+    // Nextcloud wrapper app). The PKCE values live in localStorage so this
+    // popup, a separate browsing context, can read them. On completion we
+    // notify the opener via postMessage and close instead of navigating.
+    const popupMode = localStorage.getItem("oauth_popup") === "1" && !!window.opener;
+    const store = popupMode ? localStorage : sessionStorage;
+
+    const clearStored = () => {
+      store.removeItem("oauth_state");
+      store.removeItem("oauth_code_verifier");
+      store.removeItem("oauth_server_url");
+      localStorage.removeItem("oauth_popup");
+    };
+
+    const finishPopup = (success: boolean, serverUrl?: string) => {
+      try {
+        window.opener?.postMessage(
+          { type: "jmapwebmail-oauth", success, serverUrl },
+          window.location.origin
+        );
+      } catch { /* opener gone */ }
+      clearStored();
+      window.close();
+    };
+
     if (errorParam) {
+      if (popupMode) return finishPopup(false);
       setError(errorParam === "access_denied" ? "access_denied" : "token_exchange_failed");
       return;
     }
 
     if (!code) {
+      if (popupMode) return finishPopup(false);
       setError("missing_params");
       return;
     }
 
-    const savedState = sessionStorage.getItem("oauth_state");
+    const savedState = store.getItem("oauth_state");
     if (!state || state !== savedState) {
+      if (popupMode) return finishPopup(false);
       setError("invalid_state");
       return;
     }
 
-    const codeVerifier = sessionStorage.getItem("oauth_code_verifier");
-    const serverUrl = sessionStorage.getItem("oauth_server_url");
+    const codeVerifier = store.getItem("oauth_code_verifier");
+    const serverUrl = store.getItem("oauth_server_url");
 
     if (!codeVerifier || !serverUrl) {
+      if (popupMode) return finishPopup(false);
       setError("missing_params");
       return;
     }
 
     const redirectUri = `${window.location.origin}/${params.locale}/auth/callback`;
 
+    if (popupMode) {
+      // Exchange the code so the server sets the httpOnly refresh cookie, then
+      // hand off to the opener (the iframe) which finalizes from that cookie.
+      fetch("/api/auth/token", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code, code_verifier: codeVerifier, redirect_uri: redirectUri }),
+      })
+        .then((res) => finishPopup(res.ok, serverUrl))
+        .catch(() => finishPopup(false));
+      return;
+    }
+
     loginWithOAuth(serverUrl, code, codeVerifier, redirectUri)
       .then((success) => {
         if (success) {
-          sessionStorage.removeItem("oauth_state");
-          sessionStorage.removeItem("oauth_code_verifier");
-          sessionStorage.removeItem("oauth_server_url");
+          clearStored();
           router.push(`/${params.locale}`);
         } else {
           setError("token_exchange_failed");

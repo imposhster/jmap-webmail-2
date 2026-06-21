@@ -18,7 +18,7 @@ export default function LoginPage() {
   const router = useRouter();
   const t = useTranslations("login");
   const params = useParams();
-  const { login, isLoading, error, clearError, isAuthenticated } = useAuthStore();
+  const { login, finalizeOAuth, isLoading, error, clearError, isAuthenticated } = useAuthStore();
   const { appName, jmapServerUrl: serverUrl, oauthEnabled, oauthClientId, oauthIssuerUrl, oauthOnly, oauthScopes, oauthAudience, rememberMeEnabled, isLoading: configLoading, error: configError } = useConfig();
 
   const [formData, setFormData] = useState({
@@ -142,6 +142,30 @@ export default function LoginPage() {
         setOauthDiscoveryDone(true);
       });
   }, [oauthEnabled, serverUrl, oauthIssuerUrl, oauthRetryCount]);
+
+  // Result of the popup-based SSO flow used when embedded in an iframe.
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin) return;
+      if (!event.data || event.data.type !== "jmapwebmail-oauth") return;
+
+      if (event.data.success) {
+        finalizeOAuth(event.data.serverUrl || serverUrl || "").then((ok) => {
+          if (ok) {
+            router.push("/");
+          } else {
+            setOauthLoading(false);
+            setOauthLocalError(t("oauth_error.token_exchange_failed"));
+          }
+        });
+      } else {
+        setOauthLoading(false);
+        setOauthLocalError(t("oauth_error.token_exchange_failed"));
+      }
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, [serverUrl, router, t, finalizeOAuth]);
 
   if (configLoading) {
     return (
@@ -275,10 +299,6 @@ export default function LoginPage() {
     const state = generateState();
     const redirectUri = `${window.location.origin}/${params.locale}/auth/callback`;
 
-    sessionStorage.setItem("oauth_code_verifier", verifier);
-    sessionStorage.setItem("oauth_state", state);
-    sessionStorage.setItem("oauth_server_url", serverUrl!);
-
     const authUrl = new URL(oauthMetadata.authorization_endpoint);
     authUrl.searchParams.set("response_type", "code");
     authUrl.searchParams.set("client_id", oauthClientId);
@@ -293,6 +313,34 @@ export default function LoginPage() {
       authUrl.searchParams.set("audience", oauthAudience);
     }
 
+    // When embedded in an iframe (e.g. the Nextcloud wrapper app), a top-level
+    // redirect to the IdP fails because IdP login pages refuse to be framed.
+    // Run the flow in a popup instead and finalize from the shared refresh
+    // cookie once it reports success. localStorage is used (not sessionStorage)
+    // so the popup's callback can read the PKCE verifier from the same origin.
+    const inIframe = window.self !== window.top;
+    if (inIframe) {
+      localStorage.setItem("oauth_popup", "1");
+      localStorage.setItem("oauth_code_verifier", verifier);
+      localStorage.setItem("oauth_state", state);
+      localStorage.setItem("oauth_server_url", serverUrl!);
+
+      const popup = window.open(
+        authUrl.toString(),
+        "jmapwebmail_oauth",
+        "width=520,height=720,menubar=no,toolbar=no,location=yes"
+      );
+      if (!popup) {
+        localStorage.removeItem("oauth_popup");
+        setOauthLocalError(t("oauth_error.popup_blocked"));
+        setOauthLoading(false);
+      }
+      return;
+    }
+
+    sessionStorage.setItem("oauth_code_verifier", verifier);
+    sessionStorage.setItem("oauth_state", state);
+    sessionStorage.setItem("oauth_server_url", serverUrl!);
     window.location.href = authUrl.toString();
   };
 

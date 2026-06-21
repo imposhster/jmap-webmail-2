@@ -26,6 +26,7 @@ interface AuthState {
 
   login: (serverUrl: string, username: string, password: string, totp?: string, rememberMe?: boolean) => Promise<boolean>;
   loginWithOAuth: (serverUrl: string, code: string, codeVerifier: string, redirectUri: string) => Promise<boolean>;
+  finalizeOAuth: (serverUrl: string) => Promise<boolean>;
   refreshAccessToken: () => Promise<string | null>;
   logout: () => void;
   checkAuth: () => Promise<void>;
@@ -229,6 +230,56 @@ export const useAuthStore = create<AuthState>()(
           return true;
         } catch (error) {
           debug.error('OAuth login error:', error);
+          set({
+            isLoading: false,
+            error: error instanceof Error ? error.message : 'generic',
+            isAuthenticated: false,
+            client: null,
+          });
+          return false;
+        }
+      },
+
+      // Establish an authenticated OAuth session from the refresh-token
+      // cookie alone (no auth code). Used when the authorization-code
+      // exchange happened in a separate browsing context — e.g. the popup
+      // used for SSO login while this app is embedded in an iframe
+      // (Nextcloud). The httpOnly refresh cookie is shared across same-origin
+      // contexts, so we mint a fresh access token here and connect.
+      finalizeOAuth: async (serverUrl) => {
+        set({ isLoading: true, error: null });
+        try {
+          const res = await fetch('/api/auth/token', { method: 'PUT' });
+          if (!res.ok) throw new Error('token_exchange_failed');
+
+          const { access_token, expires_in } = await res.json();
+
+          const refreshFn = get().refreshAccessToken;
+          const client = JMAPClient.withBearer(serverUrl, access_token, '', () => refreshFn());
+          await client.connect();
+
+          const username = client.getUsername();
+          const { identities, primaryIdentity } = loadIdentities(await client.getIdentities(), username);
+          initializeFeatureStores(client);
+
+          set({
+            isAuthenticated: true,
+            isLoading: false,
+            serverUrl,
+            username,
+            client,
+            identities,
+            primaryIdentity,
+            authMode: 'oauth',
+            accessToken: access_token,
+            tokenExpiresAt: Date.now() + expires_in * 1000,
+            error: null,
+          });
+
+          scheduleRefresh(expires_in, get().refreshAccessToken);
+          return true;
+        } catch (error) {
+          debug.error('OAuth finalize failed:', error);
           set({
             isLoading: false,
             error: error instanceof Error ? error.message : 'generic',

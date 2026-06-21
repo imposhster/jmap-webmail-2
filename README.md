@@ -251,6 +251,37 @@ Authentik issuer so it validates the tokens the webmail forwards. See
 > Note: when MFA is enforced by the IdP, keep `OAUTH_ONLY=true`. Otherwise a
 > user could log in with Stalwart Basic Auth and skip the IdP's MFA entirely.
 
+### Run as a Nextcloud app
+
+A wrapper app under [`nextcloud-app/jmapwebmail`](nextcloud-app/jmapwebmail)
+adds a **Webmail** entry to the Nextcloud navigation (next to Files, Mail,
+Talk…) and embeds this webmail in a full-bleed frame inside the Nextcloud
+chrome — a first-class app, not a separate site. It's a thin wrapper: deploy
+the webmail as usual, then point the app at it.
+
+1. Deploy the webmail and allow it to be framed by your Nextcloud origin:
+
+   ```env
+   FRAME_ANCESTORS=https://cloud.example.com
+   ```
+
+2. Install and enable the app:
+
+   ```bash
+   cp -r nextcloud-app/jmapwebmail /var/www/nextcloud/custom_apps/
+   sudo -u www-data php occ app:enable jmapwebmail
+   ```
+
+3. Set the webmail URL in **Settings → Administration → JMAP Webmail**.
+
+In-frame SSO works: when embedded, the OAuth/MFA flow runs in a popup (IdP
+login pages refuse to be framed) and the embedded webmail picks up the session
+from the shared refresh-token cookie — so you stay inside Nextcloud. For the
+smoothest experience, point both Nextcloud (via the official `user_oidc` app)
+and the webmail at the same Authentik IdP. See
+[`nextcloud-app/jmapwebmail/README.md`](nextcloud-app/jmapwebmail/README.md)
+for details.
+
 #### Remember me (optional)
 
 To enable "Remember me" for Basic Auth login:

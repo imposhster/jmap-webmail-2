@@ -8,6 +8,16 @@ export function proxy(request: NextRequest) {
   const nonce = crypto.randomUUID();
   const isDev = process.env.NODE_ENV === "development";
 
+  // Origins allowed to embed this app in an iframe (e.g. a Nextcloud
+  // instance hosting the wrapper app). Space- or comma-separated list of
+  // origins. When unset, framing is denied entirely.
+  const frameAncestors = process.env.FRAME_ANCESTORS
+    ?.split(/[\s,]+/)
+    .map((o) => o.trim())
+    .filter(Boolean) ?? [];
+  const frameAncestorsDirective =
+    frameAncestors.length > 0 ? `'self' ${frameAncestors.join(" ")}` : `'none'`;
+
   const scriptSrc = isDev
     ? `'self' 'nonce-${nonce}' 'unsafe-eval'`
     : `'self' 'nonce-${nonce}'`;
@@ -25,7 +35,7 @@ export function proxy(request: NextRequest) {
     `object-src 'none'`,
     `base-uri 'self'`,
     `form-action 'self'`,
-    `frame-ancestors 'none'`,
+    `frame-ancestors ${frameAncestorsDirective}`,
   ].join("; ");
 
   let intlResponse: ReturnType<typeof intlMiddleware> | null = null;
@@ -44,7 +54,17 @@ export function proxy(request: NextRequest) {
   response.headers.set("x-middleware-request-x-nonce", nonce);
 
   response.headers.set("X-Content-Type-Options", "nosniff");
-  response.headers.set("X-Frame-Options", "DENY");
+  if (frameAncestors.length > 0) {
+    // X-Frame-Options can only express DENY/SAMEORIGIN, so when specific
+    // embedding origins are configured we drop it and enforce framing via
+    // the CSP frame-ancestors directive below instead.
+    response.headers.set(
+      "Content-Security-Policy",
+      `frame-ancestors ${frameAncestorsDirective};`
+    );
+  } else {
+    response.headers.set("X-Frame-Options", "DENY");
+  }
   response.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
   response.headers.set("X-XSS-Protection", "0");
   response.headers.set(

@@ -1,0 +1,40 @@
+<?xml version="1.0"?>
+<info xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:noNamespaceSchemaLocation="https://apps.nextcloud.com/schema/apps/info.xsd">
+    <id>jmapwebmail</id>
+    <name>JMAP Webmail</name>
+    <summary>Modern JMAP webmail (for Stalwart), as a first-class Nextcloud app</summary>
+    <description><![CDATA[
+Adds a **Webmail** entry to the Nextcloud navigation, alongside Files, Mail and
+Talk, that embeds a self-hosted [JMAP webmail](https://github.com/root-fr/jmap-webmail)
+client. Unlike Nextcloud's built-in Mail app, this talks JMAP directly to a
+Stalwart mail server and supports OAuth2/OIDC SSO with MFA (e.g. via Authentik).
+
+This app is a thin wrapper: it renders the webmail in a full-bleed frame inside
+the Nextcloud chrome. Deploy the webmail separately, then point this app at it
+in **Administration settings → JMAP Webmail**. For login to work inside the
+frame, set `FRAME_ANCESTORS=<your Nextcloud origin>` on the webmail deployment.
+    ]]></description>
+    <version>1.0.0</version>
+    <licence>agpl</licence>
+    <author>JMAP Webmail contributors</author>
+    <namespace>JmapWebmail</namespace>
+    <category>office</category>
+    <category>integration</category>
+    <bugs>https://github.com/imposhster/jmap-webmail-2/issues</bugs>
+    <dependencies>
+        <nextcloud min-version="28" max-version="32"/>
+    </dependencies>
+    <navigations>
+        <navigation>
+            <name>Webmail</name>
+            <route>jmapwebmail.page.index</route>
+            <icon>app.svg</icon>
+            <order>3</order>
+        </navigation>
+    </navigations>
+    <settings>
+        <admin>OCA\JmapWebmail\Settings\Admin</admin>
+        <admin-section>OCA\JmapWebmail\Settings\AdminSection</admin-section>
+    </settings>
+</info>
