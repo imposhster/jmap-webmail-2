@@ -41,7 +41,8 @@
       "token_exchange_failed": "Impossible de finaliser l'authentification. Veuillez réessayer.",
       "access_denied": "L'accès a été refusé. Veuillez contacter votre administrateur.",
       "back_to_login": "Retour à la connexion",
-      "requires_https": "L'authentification SSO nécessite une connexion sécurisée. Accédez à ce webmail via HTTPS (ou localhost en développement)."
+      "requires_https": "L'authentification SSO nécessite une connexion sécurisée. Accédez à ce webmail via HTTPS (ou localhost en développement).",
+      "popup_blocked": "Impossible d'ouvrir la fenêtre de connexion. Autorisez les fenêtres pop-up pour ce site, puis réessayez."
     }
   },
   "sidebar": {

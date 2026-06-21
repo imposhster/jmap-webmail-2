@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
+import { DEFAULT_OAUTH_SCOPES } from '@/lib/oauth/tokens';
 
 /**
  * Runtime configuration endpoint
@@ -22,6 +23,8 @@ export async function GET() {
     oauthClientId: process.env.OAUTH_CLIENT_ID || '',
     oauthIssuerUrl: process.env.OAUTH_ISSUER_URL || '',
     oauthOnly: process.env.OAUTH_ONLY === 'true',
+    oauthScopes: process.env.OAUTH_SCOPES?.trim() || DEFAULT_OAUTH_SCOPES,
+    oauthAudience: process.env.OAUTH_AUDIENCE?.trim() || '',
     rememberMeEnabled: !!process.env.SESSION_SECRET,
   });
 }

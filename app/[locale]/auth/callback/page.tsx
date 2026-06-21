@@ -21,38 +21,86 @@ function OAuthCallbackInner() {
     const state = searchParams.get("state");
     const errorParam = searchParams.get("error");
 
+    // When the login page is embedded in an iframe (the Nextcloud wrapper app),
+    // the flow runs in a separate browsing context: a popup (interactive) or a
+    // hidden iframe (silent, prompt=none). Both stash PKCE values in
+    // localStorage so this context can read them, and on completion we hand off
+    // to the originating window via postMessage instead of navigating.
+    const flow = localStorage.getItem("oauth_flow"); // "popup" | "silent" | null
+    // Only treat this as a handoff if the matching context is actually present,
+    // so a stale flow marker can't hijack a normal top-level callback.
+    const handoffMode =
+      (flow === "popup" && !!window.opener) ||
+      (flow === "silent" && window.parent !== window.self);
+    const store = handoffMode ? localStorage : sessionStorage;
+
+    const clearStored = () => {
+      store.removeItem("oauth_state");
+      store.removeItem("oauth_code_verifier");
+      store.removeItem("oauth_server_url");
+      localStorage.removeItem("oauth_flow");
+    };
+
+    const finishHandoff = (success: boolean, serverUrl?: string) => {
+      // Popups notify their opener; the silent hidden iframe notifies its parent.
+      const target = flow === "silent" ? window.parent : window.opener;
+      try {
+        target?.postMessage(
+          { type: "jmapwebmail-oauth", success, serverUrl, flow },
+          window.location.origin
+        );
+      } catch { /* target gone */ }
+      clearStored();
+      if (flow === "popup") window.close();
+    };
+
     if (errorParam) {
+      if (handoffMode) return finishHandoff(false);
       setError(errorParam === "access_denied" ? "access_denied" : "token_exchange_failed");
       return;
     }
 
     if (!code) {
+      if (handoffMode) return finishHandoff(false);
       setError("missing_params");
       return;
     }
 
-    const savedState = sessionStorage.getItem("oauth_state");
+    const savedState = store.getItem("oauth_state");
     if (!state || state !== savedState) {
+      if (handoffMode) return finishHandoff(false);
       setError("invalid_state");
       return;
     }
 
-    const codeVerifier = sessionStorage.getItem("oauth_code_verifier");
-    const serverUrl = sessionStorage.getItem("oauth_server_url");
+    const codeVerifier = store.getItem("oauth_code_verifier");
+    const serverUrl = store.getItem("oauth_server_url");
 
     if (!codeVerifier || !serverUrl) {
+      if (handoffMode) return finishHandoff(false);
       setError("missing_params");
       return;
     }
 
     const redirectUri = `${window.location.origin}/${params.locale}/auth/callback`;
 
+    if (handoffMode) {
+      // Exchange the code so the server sets the httpOnly refresh cookie, then
+      // hand off to the originating window which finalizes from that cookie.
+      fetch("/api/auth/token", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code, code_verifier: codeVerifier, redirect_uri: redirectUri }),
+      })
+        .then((res) => finishHandoff(res.ok, serverUrl))
+        .catch(() => finishHandoff(false));
+      return;
+    }
+
     loginWithOAuth(serverUrl, code, codeVerifier, redirectUri)
       .then((success) => {
         if (success) {
-          sessionStorage.removeItem("oauth_state");
-          sessionStorage.removeItem("oauth_code_verifier");
-          sessionStorage.removeItem("oauth_server_url");
+          clearStored();
           router.push(`/${params.locale}`);
         } else {
           setError("token_exchange_failed");

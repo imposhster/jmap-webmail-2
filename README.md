@@ -200,6 +200,97 @@ To disable Basic Auth:
 OAUTH_ONLY=true
 ```
 
+Additional knobs:
+
+```env
+OAUTH_SCOPES=openid email profile offline_access   # offline_access is needed for refresh tokens
+OAUTH_AUDIENCE=                                     # optional; sets the access-token audience
+```
+
+#### Authentik (or Keycloak) in front of Stalwart, with MFA
+
+This is the recommended setup when you want MFA, conditional access, or other
+auth frontends handled by your IdP rather than by Stalwart's built-in TOTP.
+
+How the flow works:
+
+1. The webmail runs an OIDC authorization-code + PKCE flow against **Authentik**.
+2. The browser is redirected to Authentik, which runs whatever authentication
+   flow you've configured — **including MFA / TOTP / WebAuthn challenges**. The
+   webmail never sees the password or the second factor; Authentik owns that.
+3. Authentik issues an access token (and, with `offline_access`, a refresh
+   token). The webmail presents that token as a `Bearer` token to Stalwart's
+   JMAP endpoint.
+4. **Stalwart** is configured to trust Authentik as an OpenID Connect provider
+   and validates the bearer token on every JMAP request.
+
+Webmail configuration:
+
+```env
+OAUTH_ENABLED=true
+OAUTH_ONLY=true                # recommended: Stalwart Basic Auth bypasses IdP MFA
+OAUTH_CLIENT_ID=webmail
+OAUTH_ISSUER_URL=https://authentik.example.com/application/o/mail/
+OAUTH_SCOPES=openid email profile offline_access
+JMAP_SERVER_URL=https://mail.example.com
+```
+
+In **Authentik**, create an OAuth2/OIDC Provider + Application:
+
+- Client type: **Public** (PKCE; no client secret needed in the browser).
+- Redirect URI: `https://webmail.example.com/<locale>/auth/callback`
+  (e.g. `.../en/auth/callback`). Authentik accepts a regex, e.g.
+  `https://webmail.example.com/[a-z]{2}/auth/callback`.
+- Bind your MFA-enforcing authentication flow to the application (or use a
+  policy) so a second factor is always required.
+
+In **Stalwart**, point its OpenID Connect/authentication settings at the same
+Authentik issuer so it validates the tokens the webmail forwards. See
+[Stalwart's OIDC/authentication docs](https://stalw.art/docs/auth/backend/oidc/).
+
+> Note: when MFA is enforced by the IdP, keep `OAUTH_ONLY=true`. Otherwise a
+> user could log in with Stalwart Basic Auth and skip the IdP's MFA entirely.
+
+### Run as a Nextcloud app
+
+A wrapper app under [`nextcloud-app/jmapwebmail`](nextcloud-app/jmapwebmail)
+adds a **Webmail** entry to the Nextcloud navigation (next to Files, Mail,
+Talk…) and embeds this webmail in a full-bleed frame inside the Nextcloud
+chrome — a first-class app, not a separate site. It's a thin wrapper: deploy
+the webmail as usual, then point the app at it.
+
+1. Deploy the webmail and allow it to be framed by your Nextcloud origin:
+
+   ```env
+   FRAME_ANCESTORS=https://cloud.example.com
+   ```
+
+2. Install and enable the app:
+
+   ```bash
+   cp -r nextcloud-app/jmapwebmail /var/www/nextcloud/custom_apps/
+   sudo -u www-data php occ app:enable jmapwebmail
+   ```
+
+3. Set the webmail URL in **Settings → Administration → JMAP Webmail**.
+
+For a full, copy-paste rollout (Docker on a single host running Authentik +
+Nextcloud + Stalwart), see [`deploy/README.md`](deploy/README.md) plus the
+[Authentik](deploy/AUTHENTIK.md) and [Stalwart](deploy/STALWART.md) checklists.
+
+In-frame SSO works without a second login. When embedded, the webmail first
+tries a **silent `prompt=none`** authorization in a hidden iframe: if you're
+already signed into the IdP (the same Authentik that fronts Nextcloud), you're
+logged into the webmail with **zero clicks**. If a silent login isn't possible,
+it falls back to a **one-click popup** (IdP login pages refuse to be framed),
+then stays seamless via the shared refresh-token cookie. The silent path relies
+on the IdP, Nextcloud, and webmail sharing a registrable domain (e.g.
+`auth.example.com`, `cloud.example.com`, `mail.example.com`) so the IdP session
+cookie is sent in the silent request. Point both Nextcloud (via the official
+`user_oidc` app) and the webmail at the same Authentik. See
+[`nextcloud-app/jmapwebmail/README.md`](nextcloud-app/jmapwebmail/README.md)
+for details.
+
 #### Remember me (optional)
 
 To enable "Remember me" for Basic Auth login:

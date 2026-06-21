@@ -1,5 +1,50 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Deployment runbook (`deploy/`)**: a build-from-source
+  `docker-compose.yml`, a pre-filled `.env.example`, a staged rollout
+  guide, and Authentik/Stalwart setup checklists for running the webmail
+  + Nextcloud app on a single Docker host.
+- **Nextcloud app**: a wrapper app under `nextcloud-app/jmapwebmail`
+  adds a "Webmail" entry to the Nextcloud navigation and embeds the
+  webmail in a full-bleed frame inside the Nextcloud chrome — a
+  first-class app alongside Files/Mail/Talk, reusing this deployment
+  rather than a rewrite. Includes an admin settings panel for the
+  webmail URL and relaxes Nextcloud's CSP for the configured origin.
+- **`FRAME_ANCESTORS` env var**: lets specific origins (e.g. a Nextcloud
+  instance) embed the webmail in an iframe. When set, framing is governed
+  by an enforced CSP `frame-ancestors` directive and `X-Frame-Options` is
+  dropped; when unset, framing stays denied as before.
+- **In-frame SSO via popup**: when the login page is embedded in an
+  iframe, the OAuth/MFA flow runs in a popup (IdP login pages refuse to
+  be framed) and the embedded app finalizes the session from the shared
+  refresh-token cookie, so the user stays inside the host page.
+- **Zero-click silent SSO**: when embedded, the app first attempts a
+  silent `prompt=none` authorization in a hidden iframe. If the user
+  already has a session at the IdP (e.g. the same Authentik that fronts
+  Nextcloud), they are logged in with no clicks at all; otherwise it
+  falls back to the one-click popup. Works seamlessly when the IdP,
+  host, and webmail share a registrable domain (so the IdP session
+  cookie is sent in the silent request).
+- **Configurable OAuth scopes (`OAUTH_SCOPES`)**: the authorization
+  request scopes are no longer hard-coded. The default is now
+  `openid email profile offline_access` so the IdP returns a refresh
+  token — required for silent token renewal and session restore.
+  Authentik in particular will not issue a refresh token without
+  `offline_access`.
+- **OAuth audience (`OAUTH_AUDIENCE`)**: optional `audience` parameter
+  added to the authorization request. Lets IdPs such as Authentik mint
+  an access token whose `aud` claim matches what Stalwart expects when
+  it validates the forwarded bearer token.
+- **Documentation for Authentik/Keycloak in front of Stalwart**: the
+  README now explains the end-to-end MFA flow (the browser authenticates
+  against the IdP, which owns the MFA challenge, then the resulting token
+  is forwarded to Stalwart's JMAP endpoint) and recommends
+  `OAUTH_ONLY=true` so Basic Auth cannot bypass IdP-enforced MFA.
+
 ## 1.5.2 (2026-05-14)
 
 ### Security

@@ -1,0 +1,45 @@
+# Deploy configuration for the JMAP webmail (build from THIS branch).
+#
+# This builds the image from the repository so it includes the features this
+# fork adds (FRAME_ANCESTORS, silent SSO, configurable OAuth scopes/audience).
+# The upstream image (ghcr.io/root-fr/jmap-webmail) does NOT have them.
+#
+# Usage (from this deploy/ directory):
+#   cp .env.example .env   # then edit .env
+#   docker compose up -d --build
+
+services:
+  webmail:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    image: midfield/jmap-webmail:rollout
+    container_name: jmap-webmail
+    env_file:
+      - .env
+    # Expose the port for a host-level reverse proxy. If your reverse proxy
+    # (Traefik, NPM, Caddy…) runs in Docker, prefer attaching this service to
+    # the proxy's network (see below) and removing this published port.
+    ports:
+      - "127.0.0.1:3000:3000"
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:3000/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    restart: unless-stopped
+
+    # --- Option A: Traefik (uncomment and attach to your proxy network) ---
+    # labels:
+    #   - "traefik.enable=true"
+    #   - "traefik.http.routers.webmail.rule=Host(`webmail.midfieldhq.com`)"
+    #   - "traefik.http.routers.webmail.entrypoints=websecure"
+    #   - "traefik.http.routers.webmail.tls.certresolver=letsencrypt"
+    #   - "traefik.http.services.webmail.loadbalancer.server.port=3000"
+    # networks:
+    #   - proxy
+
+# networks:
+#   proxy:
+#     external: true

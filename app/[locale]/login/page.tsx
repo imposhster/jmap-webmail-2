@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { useRouter } from "@/i18n/navigation";
 import { useParams } from "next/navigation";
 import { useTranslations } from "next-intl";
@@ -12,14 +12,14 @@ import { cn } from "@/lib/utils";
 import { Mail, AlertCircle, Loader2, X, Info, Eye, EyeOff, LogIn } from "lucide-react";
 import { discoverOAuth, type OAuthMetadata } from "@/lib/oauth/discovery";
 import { generateCodeVerifier, generateCodeChallenge, generateState } from "@/lib/oauth/pkce";
-import { OAUTH_SCOPES } from "@/lib/oauth/tokens";
+import { DEFAULT_OAUTH_SCOPES } from "@/lib/oauth/tokens";
 
 export default function LoginPage() {
   const router = useRouter();
   const t = useTranslations("login");
   const params = useParams();
-  const { login, isLoading, error, clearError, isAuthenticated } = useAuthStore();
-  const { appName, jmapServerUrl: serverUrl, oauthEnabled, oauthClientId, oauthIssuerUrl, oauthOnly, rememberMeEnabled, isLoading: configLoading, error: configError } = useConfig();
+  const { login, finalizeOAuth, isLoading, error, clearError, isAuthenticated } = useAuthStore();
+  const { appName, jmapServerUrl: serverUrl, oauthEnabled, oauthClientId, oauthIssuerUrl, oauthOnly, oauthScopes, oauthAudience, rememberMeEnabled, isLoading: configLoading, error: configError } = useConfig();
 
   const [formData, setFormData] = useState({
     username: "",
@@ -41,12 +41,16 @@ export default function LoginPage() {
   const [oauthLoading, setOauthLoading] = useState(false);
   const [oauthRetryCount, setOauthRetryCount] = useState(0);
   const [oauthLocalError, setOauthLocalError] = useState<string | null>(null);
+  const [silentInProgress, setSilentInProgress] = useState(false);
 
   const suggestionsRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const justSelectedSuggestion = useRef(false);
   const totpInputRef = useRef<HTMLInputElement>(null);
   const prevError = useRef<string | null>(null);
+  const silentTried = useRef(false);
+  const silentFrameRef = useRef<HTMLIFrameElement | null>(null);
+  const silentTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     if (serverUrl) {
@@ -143,6 +147,121 @@ export default function LoginPage() {
       });
   }, [oauthEnabled, serverUrl, oauthIssuerUrl, oauthRetryCount]);
 
+  // Build an authorization URL + matching PKCE verifier/state. `extra` lets
+  // callers add params such as `prompt=none` for the silent flow.
+  const prepareAuth = useCallback(
+    async (extra?: Record<string, string>) => {
+      const verifier = generateCodeVerifier();
+      const challenge = await generateCodeChallenge(verifier);
+      const state = generateState();
+      const redirectUri = `${window.location.origin}/${params.locale}/auth/callback`;
+
+      const authUrl = new URL(oauthMetadata!.authorization_endpoint);
+      authUrl.searchParams.set("response_type", "code");
+      authUrl.searchParams.set("client_id", oauthClientId);
+      authUrl.searchParams.set("redirect_uri", redirectUri);
+      authUrl.searchParams.set("scope", oauthScopes || DEFAULT_OAUTH_SCOPES);
+      authUrl.searchParams.set("state", state);
+      authUrl.searchParams.set("code_challenge", challenge);
+      authUrl.searchParams.set("code_challenge_method", "S256");
+      if (oauthAudience) {
+        authUrl.searchParams.set("audience", oauthAudience);
+      }
+      for (const [key, value] of Object.entries(extra ?? {})) {
+        authUrl.searchParams.set(key, value);
+      }
+      return { authUrl, verifier, state };
+    },
+    [oauthMetadata, oauthClientId, oauthScopes, oauthAudience, params.locale]
+  );
+
+  const cleanupSilent = useCallback(() => {
+    if (silentTimeoutRef.current) {
+      clearTimeout(silentTimeoutRef.current);
+      silentTimeoutRef.current = null;
+    }
+    if (silentFrameRef.current) {
+      silentFrameRef.current.remove();
+      silentFrameRef.current = null;
+    }
+  }, []);
+
+  // Best-effort zero-click SSO when embedded in an iframe: try the OAuth flow
+  // silently in a hidden iframe with `prompt=none`. If the user already has a
+  // session at the IdP (e.g. they're signed into the same Authentik that fronts
+  // Nextcloud), it returns a code with no UI; otherwise the IdP responds with
+  // `error=login_required` and we fall back to the manual SSO button.
+  const attemptSilentSSO = useCallback(async () => {
+    try {
+      setSilentInProgress(true);
+      const { authUrl, verifier, state } = await prepareAuth({ prompt: "none" });
+
+      localStorage.setItem("oauth_flow", "silent");
+      localStorage.setItem("oauth_code_verifier", verifier);
+      localStorage.setItem("oauth_state", state);
+      localStorage.setItem("oauth_server_url", serverUrl!);
+
+      const frame = document.createElement("iframe");
+      frame.style.display = "none";
+      frame.setAttribute("aria-hidden", "true");
+      frame.src = authUrl.toString();
+      silentFrameRef.current = frame;
+      document.body.appendChild(frame);
+
+      silentTimeoutRef.current = setTimeout(() => {
+        cleanupSilent();
+        localStorage.removeItem("oauth_flow");
+        setSilentInProgress(false);
+      }, 8000);
+    } catch {
+      cleanupSilent();
+      localStorage.removeItem("oauth_flow");
+      setSilentInProgress(false);
+    }
+  }, [prepareAuth, serverUrl, cleanupSilent]);
+
+  useEffect(() => {
+    if (!oauthMetadata || !oauthClientId || isAuthenticated) return;
+    if (silentTried.current) return;
+    if (window.self === window.top) return; // only when embedded
+    if (!window.isSecureContext || typeof crypto?.subtle?.digest !== "function") return;
+    silentTried.current = true;
+    attemptSilentSSO();
+  }, [oauthMetadata, oauthClientId, isAuthenticated, attemptSilentSSO]);
+
+  useEffect(() => cleanupSilent, [cleanupSilent]);
+
+  // Result of the popup/silent SSO flows used when embedded in an iframe.
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin) return;
+      if (!event.data || event.data.type !== "jmapwebmail-oauth") return;
+
+      const isSilent = event.data.flow === "silent";
+      if (isSilent) cleanupSilent();
+
+      if (event.data.success) {
+        finalizeOAuth(event.data.serverUrl || serverUrl || "").then((ok) => {
+          if (ok) {
+            router.push("/");
+          } else {
+            setSilentInProgress(false);
+            setOauthLoading(false);
+            if (!isSilent) setOauthLocalError(t("oauth_error.token_exchange_failed"));
+          }
+        });
+      } else {
+        // A silent failure is expected when there's no IdP session — fall back
+        // to the manual SSO button without surfacing an error.
+        setSilentInProgress(false);
+        setOauthLoading(false);
+        if (!isSilent) setOauthLocalError(t("oauth_error.token_exchange_failed"));
+      }
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, [serverUrl, router, t, finalizeOAuth, cleanupSilent]);
+
   if (configLoading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-background via-background to-muted/20">
@@ -181,6 +300,17 @@ export default function LoginPage() {
           <p className="text-muted-foreground text-sm">
             {t("config_error.server_not_configured")}
           </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (silentInProgress) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-background via-background to-muted/20">
+        <div className="w-full max-w-sm mx-auto px-4 text-center" role="status">
+          <Loader2 className="w-8 h-8 animate-spin text-primary mx-auto mb-4" />
+          <p className="text-muted-foreground text-sm">{t("oauth_completing")}</p>
         </div>
       </div>
     );
@@ -270,24 +400,40 @@ export default function LoginPage() {
     setOauthLocalError(null);
     setOauthLoading(true);
 
-    const verifier = generateCodeVerifier();
-    const challenge = await generateCodeChallenge(verifier);
-    const state = generateState();
-    const redirectUri = `${window.location.origin}/${params.locale}/auth/callback`;
+    // Cancel any in-flight silent attempt before starting the interactive one.
+    cleanupSilent();
+    setSilentInProgress(false);
+
+    const { authUrl, verifier, state } = await prepareAuth();
+
+    // When embedded in an iframe (e.g. the Nextcloud wrapper app), a top-level
+    // redirect to the IdP fails because IdP login pages refuse to be framed.
+    // Run the flow in a popup instead and finalize from the shared refresh
+    // cookie once it reports success. localStorage is used (not sessionStorage)
+    // so the popup's callback can read the PKCE verifier from the same origin.
+    const inIframe = window.self !== window.top;
+    if (inIframe) {
+      localStorage.setItem("oauth_flow", "popup");
+      localStorage.setItem("oauth_code_verifier", verifier);
+      localStorage.setItem("oauth_state", state);
+      localStorage.setItem("oauth_server_url", serverUrl!);
+
+      const popup = window.open(
+        authUrl.toString(),
+        "jmapwebmail_oauth",
+        "width=520,height=720,menubar=no,toolbar=no,location=yes"
+      );
+      if (!popup) {
+        localStorage.removeItem("oauth_flow");
+        setOauthLocalError(t("oauth_error.popup_blocked"));
+        setOauthLoading(false);
+      }
+      return;
+    }
 
     sessionStorage.setItem("oauth_code_verifier", verifier);
     sessionStorage.setItem("oauth_state", state);
     sessionStorage.setItem("oauth_server_url", serverUrl!);
-
-    const authUrl = new URL(oauthMetadata.authorization_endpoint);
-    authUrl.searchParams.set("response_type", "code");
-    authUrl.searchParams.set("client_id", oauthClientId);
-    authUrl.searchParams.set("redirect_uri", redirectUri);
-    authUrl.searchParams.set("scope", OAUTH_SCOPES);
-    authUrl.searchParams.set("state", state);
-    authUrl.searchParams.set("code_challenge", challenge);
-    authUrl.searchParams.set("code_challenge_method", "S256");
-
     window.location.href = authUrl.toString();
   };
 

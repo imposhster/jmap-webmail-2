@@ -9,6 +9,8 @@ interface ConfigData {
   oauthClientId: string;
   oauthIssuerUrl: string;
   oauthOnly: boolean;
+  oauthScopes: string;
+  oauthAudience: string;
   rememberMeEnabled: boolean;
 }
 
@@ -66,6 +68,8 @@ export function useConfig(): AppConfig {
     oauthClientId: configCache?.oauthClientId || '',
     oauthIssuerUrl: configCache?.oauthIssuerUrl || '',
     oauthOnly: configCache?.oauthOnly || false,
+    oauthScopes: configCache?.oauthScopes || '',
+    oauthAudience: configCache?.oauthAudience || '',
     rememberMeEnabled: configCache?.rememberMeEnabled || false,
     isLoading: !configCache,
     error: null,
@@ -81,6 +85,8 @@ export function useConfig(): AppConfig {
         oauthClientId: configCache.oauthClientId,
         oauthIssuerUrl: configCache.oauthIssuerUrl,
         oauthOnly: configCache.oauthOnly,
+        oauthScopes: configCache.oauthScopes,
+        oauthAudience: configCache.oauthAudience,
         rememberMeEnabled: configCache.rememberMeEnabled,
         isLoading: false,
         error: null,
@@ -97,6 +103,8 @@ export function useConfig(): AppConfig {
           oauthClientId: data.oauthClientId,
           oauthIssuerUrl: data.oauthIssuerUrl,
           oauthOnly: data.oauthOnly,
+          oauthScopes: data.oauthScopes,
+          oauthAudience: data.oauthAudience,
           rememberMeEnabled: data.rememberMeEnabled,
           isLoading: false,
           error: null,

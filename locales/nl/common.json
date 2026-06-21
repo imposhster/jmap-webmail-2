@@ -41,7 +41,8 @@
       "token_exchange_failed": "Authenticatie kon niet worden voltooid. Probeer het opnieuw.",
       "access_denied": "Toegang geweigerd. Neem contact op met uw beheerder.",
       "back_to_login": "Terug naar inloggen",
-      "requires_https": "Single Sign-On vereist een beveiligde verbinding. Open deze webmail via HTTPS (of localhost tijdens de ontwikkeling)."
+      "requires_https": "Single Sign-On vereist een beveiligde verbinding. Open deze webmail via HTTPS (of localhost tijdens de ontwikkeling).",
+      "popup_blocked": "Kan het aanmeldvenster niet openen. Sta pop-ups voor deze site toe en probeer het opnieuw."
     }
   },
   "sidebar": {
