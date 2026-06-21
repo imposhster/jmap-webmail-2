@@ -200,6 +200,57 @@ To disable Basic Auth:
 OAUTH_ONLY=true
 ```
 
+Additional knobs:
+
+```env
+OAUTH_SCOPES=openid email profile offline_access   # offline_access is needed for refresh tokens
+OAUTH_AUDIENCE=                                     # optional; sets the access-token audience
+```
+
+#### Authentik (or Keycloak) in front of Stalwart, with MFA
+
+This is the recommended setup when you want MFA, conditional access, or other
+auth frontends handled by your IdP rather than by Stalwart's built-in TOTP.
+
+How the flow works:
+
+1. The webmail runs an OIDC authorization-code + PKCE flow against **Authentik**.
+2. The browser is redirected to Authentik, which runs whatever authentication
+   flow you've configured — **including MFA / TOTP / WebAuthn challenges**. The
+   webmail never sees the password or the second factor; Authentik owns that.
+3. Authentik issues an access token (and, with `offline_access`, a refresh
+   token). The webmail presents that token as a `Bearer` token to Stalwart's
+   JMAP endpoint.
+4. **Stalwart** is configured to trust Authentik as an OpenID Connect provider
+   and validates the bearer token on every JMAP request.
+
+Webmail configuration:
+
+```env
+OAUTH_ENABLED=true
+OAUTH_ONLY=true                # recommended: Stalwart Basic Auth bypasses IdP MFA
+OAUTH_CLIENT_ID=webmail
+OAUTH_ISSUER_URL=https://authentik.example.com/application/o/mail/
+OAUTH_SCOPES=openid email profile offline_access
+JMAP_SERVER_URL=https://mail.example.com
+```
+
+In **Authentik**, create an OAuth2/OIDC Provider + Application:
+
+- Client type: **Public** (PKCE; no client secret needed in the browser).
+- Redirect URI: `https://webmail.example.com/<locale>/auth/callback`
+  (e.g. `.../en/auth/callback`). Authentik accepts a regex, e.g.
+  `https://webmail.example.com/[a-z]{2}/auth/callback`.
+- Bind your MFA-enforcing authentication flow to the application (or use a
+  policy) so a second factor is always required.
+
+In **Stalwart**, point its OpenID Connect/authentication settings at the same
+Authentik issuer so it validates the tokens the webmail forwards. See
+[Stalwart's OIDC/authentication docs](https://stalw.art/docs/auth/backend/oidc/).
+
+> Note: when MFA is enforced by the IdP, keep `OAUTH_ONLY=true`. Otherwise a
+> user could log in with Stalwart Basic Auth and skip the IdP's MFA entirely.
+
 #### Remember me (optional)
 
 To enable "Remember me" for Basic Auth login:

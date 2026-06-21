@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Configurable OAuth scopes (`OAUTH_SCOPES`)**: the authorization
+  request scopes are no longer hard-coded. The default is now
+  `openid email profile offline_access` so the IdP returns a refresh
+  token — required for silent token renewal and session restore.
+  Authentik in particular will not issue a refresh token without
+  `offline_access`.
+- **OAuth audience (`OAUTH_AUDIENCE`)**: optional `audience` parameter
+  added to the authorization request. Lets IdPs such as Authentik mint
+  an access token whose `aud` claim matches what Stalwart expects when
+  it validates the forwarded bearer token.
+- **Documentation for Authentik/Keycloak in front of Stalwart**: the
+  README now explains the end-to-end MFA flow (the browser authenticates
+  against the IdP, which owns the MFA challenge, then the resulting token
+  is forwarded to Stalwart's JMAP endpoint) and recommends
+  `OAUTH_ONLY=true` so Basic Auth cannot bypass IdP-enforced MFA.
+
 ## 1.5.2 (2026-05-14)
 
 ### Security
